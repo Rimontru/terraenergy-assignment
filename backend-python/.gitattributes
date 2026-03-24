@@ -1,0 +1,2 @@
+# Normalize line endings to LF on commit and checkout (Linux/macOS standard)
+* text=auto eol=lf

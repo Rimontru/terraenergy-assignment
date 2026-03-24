@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: terraenergy_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: terraenergy
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d terraenergy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: terraenergy_redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: 
+      context: ./backend-python
+      dockerfile: Dockerfile
+    container_name: terraenergy_backend
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/terraenergy
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-dummy_key_for_testing}
+    env_file:
+      - ./backend-python/.env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend-python:/app
+
+  proxy:
+    build:
+      context: ./proxy-laravel
+      dockerfile: Dockerfile
+    container_name: terraenergy_proxy
+    restart: always
+    ports:
+      - "8001:8000"
+    environment:
+      - CACHE_STORE=redis
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - PYTHON_API_URL=http://backend:8000
+    depends_on:
+      - backend
+      - redis
+    volumes:
+      - ./proxy-laravel:/var/www/html
+
+  frontend:
+    build:
+      context: ./frontend-react
+      dockerfile: Dockerfile
+    container_name: terraenergy_frontend
+    restart: always
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:8001/api/v1
+    depends_on:
+      - proxy
+    volumes:
+      - ./frontend-react:/app
+      - /app/node_modules
+
+volumes:
+  postgres_data:
